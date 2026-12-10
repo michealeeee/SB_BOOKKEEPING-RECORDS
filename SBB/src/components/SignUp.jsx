@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../context/AppContext";
@@ -7,7 +8,7 @@ import AuthShell from "./AuthShell";
 
 function SignUp() {
   const navigate = useNavigate();
-  const { registerBusiness, plans } = useApp();
+  const { plans } = useApp();
   const [params] = useSearchParams();
   const planid = params.get("plan") || "basic";
   const selected = getPlan(planid, plans);
@@ -24,60 +25,129 @@ function SignUp() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Backend API URL
+  const API_URL =
+    "https://sbb-bookkeeping-records-be2.onrender.com/SBB/v1/api/register";
+
   useEffect(() => {
     document.title = "Create Account · Bookkeeply";
   }, []);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
 
-    if (!firstName.trim() || !email.trim() || !password || !confirm || !businessName.trim()) {
-      setError("First name, email, password, and business name are required.");
+    // Validate required fields
+    if (
+      !firstName.trim() ||
+      !lastName.trim() ||
+      !email.trim() ||
+      !password ||
+      !confirm ||
+      !businessName.trim()
+    ) {
+      setError(
+        "First name, last name, email, password, and business name are required."
+      );
       return;
     }
 
+    // Validate email
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError("Enter a valid email address.");
       return;
     }
 
+    // Check super admin email
     if (isSuperAdminEmail(email.trim())) {
-      setError("That email is reserved for the Bookkeeply super admin. Sign in instead.");
+      setError(
+        "That email is reserved for the Bookkeeply super admin. Sign in instead."
+      );
       return;
     }
 
+    // Validate password
     if (password.length < 6) {
       setError("Password must be at least 6 characters.");
       return;
     }
 
+    // Confirm password
     if (password !== confirm) {
       setError("Passwords do not match.");
       return;
     }
 
-    setSubmitting(true);
-    registerBusiness({
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      email: email.trim(),
-      business_name: businessName.trim(),
-      business_email: businessEmail.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      planid: selected.planid,
-    });
-    navigate("/app", { replace: true });
+    try {
+      setSubmitting(true);
+
+      // Prepare data for the backend
+      const registrationData = {
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        email: email.trim(),
+        password: password,
+        business_name: businessName.trim(),
+        business_email: businessEmail.trim(),
+        business_phone: phone.trim(),
+        business_address: address.trim(),
+      };
+
+      // Send registration request to Django API
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(registrationData),
+      });
+
+      // Get API response
+      const data = await response.json();
+
+      // Check for backend errors
+      if (!response.ok) {
+        throw new Error(
+          data.error ||
+          data.message ||
+          "Registration failed. Please try again."
+        );
+      }
+
+      // Registration successful
+      console.log("Registration successful:", data);
+
+      // Redirect to sign-in
+      navigate("/signin", {
+        replace: true,
+        state: {
+          registered: true,
+          email: email.trim(),
+          message: data.message,
+        },
+      });
+
+    } catch (err) {
+      console.error("Registration error:", err);
+
+      setError(
+        err.message || "Unable to connect to the server. Please try again."
+      );
+
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <AuthShell>
       <div className="auth-card">
         <h1>Create Account</h1>
+
         <p className="auth-lead">
           Register as a user and create a business on the {selected.name} plan.
-          The password stays on this form and is never stored in the books UI.
+          The password is securely handled by the backend.
         </p>
 
         {error ? (
@@ -179,13 +249,15 @@ function SignUp() {
         </form>
 
         <p className="auth-hint">
-          Demo only. You become the business owner. Staff can be added later from Team.
+          You become the business owner after registration.
+          Staff can be added later from Team.
         </p>
 
         <p className="auth-footer">
           Already have an account?
           <Link to="/signin"> Sign In</Link>
         </p>
+
         <p className="auth-footer">
           <Link to="/">← Back to home</Link>
         </p>
